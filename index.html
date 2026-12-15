@@ -1,0 +1,2018 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Garmin to Mares/SSI 다이빙 로그 변환기 v3.0</title>
+    <meta name="description" content="가민(.fit / .zip) 다이빙 로그 파일을 Mares/SSI 앱 호환 QR 코드 및 UDDF 3.2 파일로 변환해 주는 100% 서버리스 웹 앱입니다.">
+    <meta name="theme-color" content="#0b132b">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Garmin Dive">
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+    <link rel="icon" type="image/png" href="./icons/icon-192.png">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+
+    <!-- Client-side QR & ZIP Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+    <style>
+        :root {
+            --bg-color: #0b132b;
+            --card-bg: #1c2541;
+            --card-sub: rgba(11, 19, 43, 0.65);
+            --accent-color: #48cae4;
+            --accent-glow: rgba(72, 202, 228, 0.35);
+            --text-primary: #ffffff;
+            --text-secondary: #afb5c0;
+            --border-color: #3a506b;
+            --success-color: #00f5d4;
+            --warning-color: #ffd166;
+            --error-color: #ff5470;
+            --gradient-accent: linear-gradient(135deg, #00b4d8 0%, #0077b6 100%);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Outfit', 'Noto Sans KR', sans-serif;
+            background-color: var(--bg-color);
+            background-image: radial-gradient(circle at 10% 20%, rgba(11, 19, 43, 1) 0%, rgba(28, 37, 65, 1) 90%);
+            color: var(--text-primary);
+            min-height: 100vh;
+            line-height: 1.6;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem 1rem;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 2rem;
+            max-width: 900px;
+            width: 100%;
+        }
+
+        header h1 {
+            font-size: 2.35rem;
+            font-weight: 700;
+            background: linear-gradient(to right, #ffffff, var(--accent-color));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 0.5rem;
+            letter-spacing: -0.5px;
+        }
+
+        header p {
+            color: var(--text-secondary);
+            font-size: 1.05rem;
+            font-weight: 300;
+        }
+
+        .header-actions {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 0.75rem;
+            margin-top: 1rem;
+        }
+
+        .version-badge {
+            display: inline-block;
+            background: var(--gradient-accent);
+            color: #ffffff;
+            -webkit-text-fill-color: #ffffff;
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 0.2rem 0.65rem;
+            border-radius: 20px;
+            vertical-align: middle;
+            margin-left: 0.5rem;
+            box-shadow: 0 2px 10px rgba(0, 180, 216, 0.4);
+            letter-spacing: 0.5px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+
+        .btn-garmin {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            padding: 0.55rem 1.2rem;
+            background: rgba(0, 180, 216, 0.1);
+            border: 1px solid var(--accent-color);
+            color: var(--accent-color);
+            border-radius: 30px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            text-decoration: none;
+            transition: all 0.25s ease;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+            cursor: pointer;
+        }
+
+        .btn-garmin:hover {
+            background: var(--accent-color);
+            color: #0b132b;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px var(--accent-glow);
+        }
+
+        /* 다중 다이빙 목록 바 */
+        .dive-list-bar {
+            display: none;
+            max-width: 1240px;
+            width: 100%;
+            margin-bottom: 1.5rem;
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 14px;
+            padding: 1rem 1.25rem;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+        }
+
+        .dive-list-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            margin-bottom: 0.8rem;
+        }
+
+        .dive-list-title {
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--accent-color);
+        }
+
+        .dive-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.6rem;
+        }
+
+        .dive-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.45rem 0.85rem;
+            background: var(--card-sub);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .dive-pill:hover {
+            border-color: var(--accent-color);
+            color: var(--text-primary);
+        }
+
+        .dive-pill.active {
+            background: rgba(72, 202, 228, 0.16);
+            border-color: var(--accent-color);
+            color: var(--text-primary);
+            box-shadow: 0 0 0 2px rgba(72, 202, 228, 0.2);
+        }
+
+        .dive-pill .pill-remove {
+            margin-left: 0.2rem;
+            color: var(--text-secondary);
+            font-weight: 700;
+            padding: 0 0.25rem;
+            border-radius: 4px;
+        }
+
+        .dive-pill .pill-remove:hover {
+            color: var(--error-color);
+            background: rgba(255, 84, 112, 0.15);
+        }
+
+        main {
+            display: grid;
+            grid-template-columns: 1.25fr 0.85fr;
+            gap: 2rem;
+            max-width: 1240px;
+            width: 100%;
+            margin-bottom: 2.5rem;
+        }
+
+        @media (max-width: 960px) {
+            main {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background-color: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 1.8rem;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+            transition: border-color 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .card:hover {
+            border-color: rgba(72, 202, 228, 0.65);
+        }
+
+        h2 {
+            font-size: 1.3rem;
+            margin-bottom: 1.25rem;
+            border-left: 4px solid var(--accent-color);
+            padding-left: 0.8rem;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+        }
+
+        /* 파일 업로드 드래그존 */
+        .dropzone-container {
+            margin-bottom: 1.5rem;
+        }
+
+        .dropzone {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            border: 2px dashed var(--border-color);
+            border-radius: 12px;
+            padding: 2rem 1.25rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            background-color: rgba(255, 255, 255, 0.02);
+        }
+
+        .dropzone:hover, .dropzone.dragover {
+            border-color: var(--accent-color);
+            background-color: rgba(72, 202, 228, 0.06);
+        }
+
+        .dropzone-icon {
+            font-size: 2.6rem;
+            margin-bottom: 0.6rem;
+            display: inline-block;
+            transition: transform 0.25s ease;
+        }
+
+        .dropzone:hover .dropzone-icon {
+            transform: translateY(-4px);
+        }
+
+        .dropzone p {
+            color: var(--text-secondary);
+            font-size: 0.93rem;
+        }
+
+        .dropzone .sub-hint {
+            font-size: 0.8rem;
+            color: var(--accent-color);
+            margin-top: 0.35rem;
+            opacity: 0.9;
+        }
+
+        .dropzone input[type="file"] {
+            display: none;
+        }
+
+        .file-info {
+            margin-top: 0.85rem;
+            padding: 0.7rem 1rem;
+            background-color: rgba(255, 255, 255, 0.05);
+            border-radius: 8px;
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            font-size: 0.88rem;
+            border-left: 4px solid var(--success-color);
+        }
+
+        .file-info.error {
+            border-left-color: var(--error-color);
+        }
+
+        /* 메타데이터 요약 칩 그리드 */
+        .meta-summary {
+            display: none;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 0.65rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .meta-box {
+            background: var(--card-sub);
+            border: 1px solid rgba(58, 80, 107, 0.75);
+            border-radius: 10px;
+            padding: 0.65rem 0.8rem;
+        }
+
+        .meta-label {
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+        }
+
+        .meta-value {
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-top: 0.15rem;
+            word-break: break-word;
+        }
+
+        .meta-value a {
+            color: var(--accent-color);
+            text-decoration: none;
+        }
+
+        .meta-value a:hover {
+            text-decoration: underline;
+        }
+
+        /* 다이빙 프로필 차트 */
+        .profile-panel {
+            display: none;
+            background: var(--card-sub);
+            border: 1px solid rgba(58, 80, 107, 0.8);
+            border-radius: 12px;
+            padding: 0.9rem 1rem;
+            margin-bottom: 1.4rem;
+        }
+
+        .profile-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+        }
+
+        .profile-legend {
+            display: flex;
+            gap: 0.9rem;
+            font-size: 0.78rem;
+        }
+
+        .legend-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 4px;
+        }
+
+        .chart-wrap {
+            position: relative;
+            width: 100%;
+            height: 170px;
+        }
+
+        #profile-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            cursor: crosshair;
+        }
+
+        .chart-tooltip {
+            position: absolute;
+            pointer-events: none;
+            display: none;
+            background: rgba(11, 19, 43, 0.94);
+            border: 1px solid var(--accent-color);
+            border-radius: 8px;
+            padding: 0.35rem 0.6rem;
+            font-size: 0.76rem;
+            color: #fff;
+            white-space: nowrap;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+            z-index: 5;
+        }
+
+        /* 폼 요소 스타일링 */
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1rem;
+            margin-top: 0.5rem;
+        }
+
+        @media (max-width: 600px) {
+            .form-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+
+        .form-group.full-width {
+            grid-column: 1 / -1;
+        }
+
+        label {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.4rem;
+        }
+
+        .tz-badge {
+            font-size: 0.7rem;
+            font-weight: 600;
+            padding: 0.1rem 0.45rem;
+            border-radius: 999px;
+            background: rgba(0, 245, 212, 0.14);
+            color: var(--success-color);
+            border: 1px solid rgba(0, 245, 212, 0.35);
+            display: none;
+        }
+
+        input, select {
+            background-color: rgba(11, 19, 43, 0.82);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 0.72rem 0.9rem;
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 0.93rem;
+            outline: none;
+            transition: all 0.2s ease;
+        }
+
+        input:focus, select:focus {
+            border-color: var(--accent-color);
+            box-shadow: 0 0 0 3px var(--accent-glow);
+        }
+
+        input:disabled, select:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        /* QR 옵션 박스 */
+        .qr-mode-box {
+            margin-top: 1.2rem;
+            padding: 0.85rem 1rem;
+            background: var(--card-sub);
+            border: 1px solid rgba(72, 202, 228, 0.3);
+            border-radius: 10px;
+            font-size: 0.84rem;
+        }
+
+        .checkbox-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 0.6rem;
+            cursor: pointer;
+            color: var(--text-primary);
+            font-weight: 500;
+            text-transform: none;
+        }
+
+        .checkbox-row input[type="checkbox"] {
+            margin-top: 0.2rem;
+            width: 16px;
+            height: 16px;
+            accent-color: var(--accent-color);
+            cursor: pointer;
+        }
+
+        .mode-desc {
+            color: var(--text-secondary);
+            font-size: 0.78rem;
+            margin-top: 0.35rem;
+            padding-left: 1.55rem;
+            line-height: 1.45;
+        }
+
+        .btn-submit {
+            background: var(--gradient-accent);
+            color: #fff;
+            border: none;
+            border-radius: 10px;
+            padding: 0.95rem;
+            font-size: 1.05rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            box-shadow: 0 4px 15px rgba(0, 180, 216, 0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            width: 100%;
+            margin-top: 1.35rem;
+        }
+
+        .btn-submit:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 180, 216, 0.5);
+        }
+
+        .btn-submit:disabled {
+            background: var(--border-color);
+            box-shadow: none;
+            cursor: not-allowed;
+        }
+
+        /* 우측 결과 영역 */
+        .qr-section {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            min-height: 420px;
+            position: relative;
+        }
+
+        .qr-placeholder {
+            text-align: center;
+            color: var(--text-secondary);
+            margin: auto 0;
+        }
+
+        .qr-placeholder-icon {
+            font-size: 4rem;
+            margin-bottom: 1rem;
+            opacity: 0.3;
+        }
+
+        .qr-result {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            gap: 1rem;
+        }
+
+        .qr-image-wrapper {
+            background-color: white;
+            padding: 1.2rem;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            border: 4px solid var(--accent-color);
+        }
+
+        .qr-image-wrapper img {
+            max-width: 240px;
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        .action-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 0.6rem;
+            width: 100%;
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            border-radius: 8px;
+            padding: 0.65rem 0.8rem;
+            font-size: 0.84rem;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.35rem;
+        }
+
+        .btn-secondary:hover:not(:disabled) {
+            border-color: var(--accent-color);
+            background: rgba(72, 202, 228, 0.12);
+            color: #fff;
+        }
+
+        .btn-secondary.full {
+            grid-column: 1 / -1;
+        }
+
+        .btn-secondary.accent {
+            border-color: rgba(0, 245, 212, 0.5);
+            color: var(--success-color);
+        }
+
+        .btn-secondary.accent:hover:not(:disabled) {
+            background: rgba(0, 245, 212, 0.14);
+        }
+
+        details.raw-details {
+            width: 100%;
+            background: var(--card-sub);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 0.65rem 0.85rem;
+            font-size: 0.8rem;
+        }
+
+        details.raw-details summary {
+            cursor: pointer;
+            color: var(--text-secondary);
+            font-weight: 600;
+            user-select: none;
+        }
+
+        .raw-code {
+            margin-top: 0.55rem;
+            padding: 0.6rem;
+            background: rgba(0, 0, 0, 0.35);
+            border-radius: 6px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.75rem;
+            color: var(--success-color);
+            word-break: break-all;
+            line-height: 1.45;
+        }
+
+        .instructions {
+            background-color: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 1rem;
+            font-size: 0.83rem;
+            color: var(--text-secondary);
+            width: 100%;
+        }
+
+        .instructions ol {
+            margin-left: 1.2rem;
+            margin-top: 0.45rem;
+        }
+
+        .instructions li {
+            margin-bottom: 0.35rem;
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 1.8rem;
+            left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            background: #102a43;
+            color: var(--success-color);
+            border: 1px solid var(--success-color);
+            padding: 0.7rem 1.3rem;
+            border-radius: 999px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.25s ease;
+            z-index: 100;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .spinner {
+            display: none;
+            width: 48px;
+            height: 48px;
+            border: 5px solid rgba(255, 255, 255, 0.1);
+            border-radius: 50%;
+            border-top-color: var(--accent-color);
+            animation: spin 1s ease-in-out infinite;
+            margin: auto 0;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        footer {
+            margin-top: auto;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            text-align: center;
+            padding: 1.5rem 0;
+            width: 100%;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1 id="main-title">Garmin to Mares/SSI Dive Log Converter <span class="version-badge">v3.0</span></h1>
+        <p>가민 다이빙 로그(<code>.fit</code> / <code>.zip</code>)를 MySSI 검증 QR 코드와 UDDF 3.2 표준 파일로 즉시 변환하세요.</p>
+        <div class="header-actions">
+            <a href="https://connect.garmin.com" target="_blank" rel="noopener noreferrer" class="btn-garmin" title="가민 커넥트 웹사이트에서 다이빙 활동의 원본 파일(.zip/.fit)을 내보낼 수 있습니다.">
+                <span>🌐 Garmin Connect 바로가기 ↗</span>
+            </a>
+            <a href="https://github.com/ukecarrot/garmin-dive-sync-releases/releases/latest" target="_blank" rel="noopener noreferrer" class="btn-garmin" style="border-color:#00f5d4; color:#00f5d4; background:rgba(0,245,212,0.1);" title="안드로이드 전용 자동 동기화 앱 최신 APK 다운로드">
+                <span>📱 Android 전용 앱 APK 다운로드 ↗</span>
+            </a>
+        </div>
+    </header>
+
+    <!-- 다중 파일 업로드 시 다이빙 선택 바 -->
+    <section class="dive-list-bar" id="dive-list-bar" aria-label="업로드된 다이빙 목록">
+        <div class="dive-list-header">
+            <span class="dive-list-title" id="dive-list-title">📋 업로드된 다이빙 (0건)</span>
+            <div style="display:flex; gap:0.5rem;">
+                <button type="button" class="btn-secondary accent" id="btn-export-all-uddf">📦 전체 UDDF 일괄 다운로드</button>
+                <button type="button" class="btn-secondary" id="btn-clear-all">🗑️ 목록 초기화</button>
+            </div>
+        </div>
+        <div class="dive-pills" id="dive-pills"></div>
+    </section>
+
+    <main>
+        <!-- 좌측: 파일 업로드, 프로필 그래프 및 폼 편집 -->
+        <section class="card" aria-labelledby="form-section-title">
+            <h2 id="form-section-title">
+                <span>다이빙 정보 입력</span>
+            </h2>
+
+            <div class="dropzone-container">
+                <label for="file-upload" class="dropzone" id="dropzone">
+                    <span class="dropzone-icon">🤿</span>
+                    <p>가민 다이빙 로그 <strong>.fit</strong> 또는 Garmin Connect 원본 <strong>.zip</strong> 파일을 드래그하거나 클릭하세요.</p>
+                    <span class="sub-hint">여러 파일을 한 번에 올릴 수 있으며, 모든 처리는 브라우저 내부에서만 안전하게 수행됩니다.</span>
+                    <input type="file" id="file-upload" accept=".fit,.zip" multiple>
+                </label>
+                <div class="file-info" id="file-info">
+                    <span id="file-name">파일명.fit</span>
+                    <span id="file-status">준비 완료</span>
+                </div>
+            </div>
+
+            <!-- 추출된 추가 메타데이터 요약 -->
+            <div class="meta-summary" id="meta-summary"></div>
+
+            <!-- 수심 & 수온 프로필 그래프 -->
+            <div class="profile-panel" id="profile-panel">
+                <div class="profile-header">
+                    <strong>📈 다이빙 수심 · 수온 프로필</strong>
+                    <div class="profile-legend">
+                        <span><span class="legend-dot" style="background:#48cae4"></span>수심(m)</span>
+                        <span><span class="legend-dot" style="background:#ffd166"></span>수온(℃)</span>
+                    </div>
+                </div>
+                <div class="chart-wrap">
+                    <canvas id="profile-canvas"></canvas>
+                    <div class="chart-tooltip" id="chart-tooltip"></div>
+                </div>
+            </div>
+
+            <form id="dive-form">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="datetime">
+                            <span>입수 일시 (다이빙 현지 시각)</span>
+                            <span class="tz-badge" id="tz-badge">UTC+9</span>
+                        </label>
+                        <input type="datetime-local" id="datetime" required disabled>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="divetime">총 다이빙 시간 (분)</label>
+                        <input type="number" id="divetime" min="1" required disabled>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="depth_m">최대 수심 (m)</label>
+                        <input type="number" id="depth_m" step="0.1" min="0" required disabled>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="site">다이브 사이트명 / GPS</label>
+                        <input type="text" id="site" placeholder="예: 제주 섶섬, 시파단 등" disabled>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="temp_min_c">최저 수온 (℃)</label>
+                        <input type="number" id="temp_min_c" step="0.1" disabled>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="temp_max_c">최고 수온 (℃)</label>
+                        <input type="number" id="temp_max_c" step="0.1" disabled>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="user_firstname">다이버 이름 (First Name, 선택)</label>
+                        <input type="text" id="user_firstname" placeholder="비워두어도 됩니다" disabled>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="user_lastname">다이버 성 (Last Name, 선택)</label>
+                        <input type="text" id="user_lastname" placeholder="비워두어도 됩니다" disabled>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="dive_type">다이빙 유형 (확장 모드용)</label>
+                        <select id="dive_type" disabled>
+                            <option value="0" selected>Scuba (공기 / MySSI 기본)</option>
+                            <option value="1">Nitrox (나이트록스)</option>
+                            <option value="2">Trimix (트라이믹스)</option>
+                            <option value="3">Freediving (프리다이빙)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="water_type">수체 유형 (확장 모드용)</label>
+                        <select id="water_type" disabled>
+                            <option value="1" selected>Saltwater (바다/염수)</option>
+                            <option value="2">Freshwater (강/호수/담수)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="entry">진입 방식 (확장 모드용)</label>
+                        <select id="entry" disabled>
+                            <option value="1">Shore (비치/해변 진입)</option>
+                            <option value="2" selected>Boat (보트 진입)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="weather">날씨 (확장 모드용)</label>
+                        <select id="weather" disabled>
+                            <option value="1" selected>Sunny (맑음)</option>
+                            <option value="2">Cloudy (흐림)</option>
+                            <option value="3">Raining (비)</option>
+                            <option value="4">Snowing (눈)</option>
+                            <option value="5">Windy (바람)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- QR 호환성 모드 설정 -->
+                <div class="qr-mode-box">
+                    <label class="checkbox-row" for="include_extra_fields">
+                        <input type="checkbox" id="include_extra_fields" disabled>
+                        <span>확장 필드 포함 (사이트명 · 날씨 · 진입방식 · 수체유형 · 유형코드)</span>
+                    </label>
+                    <p class="mode-desc">
+                        기본(해제) 상태에서는 <strong>MySSI 실앱 스캔 검증 완료 포맷</strong>(<code>dive_type:0</code>, <code>watertemp_c</code>, <code>watertemp_max_c</code>)으로 생성해 인식 오류를 방지합니다. 확장 메타데이터까지 QR에 담으려면 체크하세요.
+                    </p>
+                </div>
+
+                <button type="submit" class="btn-submit" id="btn-submit" disabled>
+                    <span>⚡ QR 코드 생성 / 업데이트</span>
+                </button>
+            </form>
+        </section>
+
+        <!-- 우측: 생성된 QR 코드 및 내보내기 영역 -->
+        <section class="card qr-section" aria-labelledby="qr-section-title">
+            <h2 id="qr-section-title" style="width:100%">QR 코드 &amp; 내보내기</h2>
+
+            <div class="spinner" id="spinner"></div>
+
+            <div class="qr-placeholder" id="qr-placeholder">
+                <div class="qr-placeholder-icon">📱</div>
+                <p>가민 다이빙 로그 파일(<code>.fit</code> / <code>.zip</code>)을 업로드하면<br>MySSI 스캔용 QR 코드가 자동으로 생성됩니다.</p>
+            </div>
+
+            <div class="qr-result" id="qr-result">
+                <div class="qr-image-wrapper">
+                    <img id="qr-image" src="" alt="Mares/SSI 다이빙 로그 등록용 QR 코드">
+                </div>
+
+                <div class="action-grid">
+                    <button type="button" class="btn-secondary" id="btn-download-qr">💾 QR 이미지 저장</button>
+                    <button type="button" class="btn-secondary" id="btn-copy-summary">📋 수기 입력용 복사</button>
+                    <button type="button" class="btn-secondary accent full" id="btn-download-uddf">📦 UDDF 3.2 프로필 파일 다운로드 (Mares/Subsurface 등)</button>
+                </div>
+
+                <details class="raw-details">
+                    <summary>🔍 QR 원본 문자열 보기 / 복사</summary>
+                    <div class="raw-code" id="raw-string-display"></div>
+                    <button type="button" class="btn-secondary" id="btn-copy-raw" style="margin-top:0.5rem; width:100%;">📄 QR 문자열 복사</button>
+                </details>
+
+                <div class="instructions">
+                    <strong>📲 MySSI / Mares 앱 등록 방법:</strong>
+                    <ol>
+                        <li>스마트폰에서 <strong>MySSI App</strong> 또는 <strong>Mares App</strong>을 실행합니다.</li>
+                        <li><strong>디지털 로그북(Logbook)</strong> → <strong>다이빙 추가(QR 코드 스캔)</strong>를 엽니다.</li>
+                        <li>화면의 QR 코드를 스캔하면 날짜·시간·최대수심·수온이 자동으로 입력됩니다.</li>
+                        <li>수심 프로필 곡선까지 모두 보관하려면 위 <strong>UDDF 3.2 파일</strong>을 다운로드하세요.</li>
+                    </ol>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <div class="toast" id="toast">복사되었습니다!</div>
+
+    <footer>
+        <p>&copy; 2026 Garmin to Mares/SSI Dive Log Converter <strong style="color: var(--accent-color);">v3.0</strong>. 100% 서버리스 클라이언트 변환 툴.</p>
+        <p style="margin-top: 0.45rem; font-weight: 600;">제작자: SSI INSTRUCTOR - KIM HYOJOONG #105679</p>
+        <p style="color: var(--error-color); margin-top: 0.2rem; font-size: 0.8rem; font-weight: 500;">[경고] 제작자 허가 없이 무단 배포 금지</p>
+        <p style="margin-top: 0.35rem; font-size: 0.85rem; opacity: 0.8; letter-spacing: 0.5px;">Bubble_Whale_dive_team</p>
+    </footer>
+
+    <!-- ESM Module Script -->
+    <script type="module">
+        import { Decoder, Stream } from 'https://esm.sh/@garmin/fitsdk';
+
+        const FIT_EPOCH_MS = Date.UTC(1989, 11, 31, 0, 0, 0); // 631065600000
+        const SEMICIRCLE_TO_DEG = 180 / 2147483648;
+        const MAX_SAMPLES = 400;
+
+        // 상태 관리: 업로드된 다이빙 목록 및 현재 선택 인덱스
+        const loadedDives = [];
+        let activeIndex = -1;
+        let lastQrDataUrl = '';
+        let lastSsiString = '';
+
+        // DOM 요소
+        const dropzone = document.getElementById('dropzone');
+        const fileUpload = document.getElementById('file-upload');
+        const fileInfo = document.getElementById('file-info');
+        const fileName = document.getElementById('file-name');
+        const fileStatus = document.getElementById('file-status');
+        const btnSubmit = document.getElementById('btn-submit');
+        const form = document.getElementById('dive-form');
+        const diveListBar = document.getElementById('dive-list-bar');
+        const diveListTitle = document.getElementById('dive-list-title');
+        const divePills = document.getElementById('dive-pills');
+        const metaSummary = document.getElementById('meta-summary');
+        const profilePanel = document.getElementById('profile-panel');
+        const profileCanvas = document.getElementById('profile-canvas');
+        const chartTooltip = document.getElementById('chart-tooltip');
+        const tzBadge = document.getElementById('tz-badge');
+        const includeExtraCheckbox = document.getElementById('include_extra_fields');
+
+        const formFields = [
+            'datetime', 'divetime', 'depth_m', 'site',
+            'temp_min_c', 'temp_max_c', 'user_firstname', 'user_lastname',
+            'dive_type', 'water_type', 'entry', 'weather'
+        ];
+
+        // 유틸리티
+        const pad = (n) => String(n).padStart(2, '0');
+
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.add('show');
+            clearTimeout(el._timer);
+            el._timer = setTimeout(() => el.classList.remove('show'), 2200);
+        }
+
+        function getProp(obj, propName) {
+            if (!obj) return undefined;
+            const cleanTarget = propName.replace(/_/g, '').toLowerCase();
+            const foundKey = Object.keys(obj).find(k => k.replace(/_/g, '').toLowerCase() === cleanTarget);
+            return foundKey ? obj[foundKey] : undefined;
+        }
+
+        function findMsgArray(messages, ...keywords) {
+            const key = Object.keys(messages).find(k => {
+                const low = k.replace(/_/g, '').toLowerCase();
+                return keywords.some(kw => low.includes(kw));
+            });
+            const val = key ? messages[key] : [];
+            return Array.isArray(val) ? val : (val ? [val] : []);
+        }
+
+        function finiteNum(v) {
+            return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+        }
+
+        function toDateSafe(v) {
+            if (v instanceof Date && !Number.isNaN(v.getTime())) return v;
+            if (typeof v === 'string') {
+                const d = new Date(v);
+                return Number.isNaN(d.getTime()) ? undefined : d;
+            }
+            if (typeof v === 'number' && Number.isFinite(v)) {
+                // FIT epoch 초 단위 (대략 20억 미만) vs Unix ms
+                const ms = v < 2e10 ? (v * 1000 + FIT_EPOCH_MS) : v;
+                const d = new Date(ms);
+                return Number.isNaN(d.getTime()) ? undefined : d;
+            }
+            return undefined;
+        }
+
+        function fmtOffset(mins) {
+            const sign = mins >= 0 ? '+' : '-';
+            const abs = Math.abs(mins);
+            const h = Math.floor(abs / 60);
+            const m = abs % 60;
+            return m ? `UTC${sign}${h}:${pad(m)}` : `UTC${sign}${h}`;
+        }
+
+        function fmtDurationKR(sec) {
+            if (!sec || sec <= 0) return '-';
+            const totalMin = Math.round(sec / 60);
+            if (totalMin < 60) return `${totalMin}분`;
+            const h = Math.floor(totalMin / 60);
+            const m = totalMin % 60;
+            return m ? `${h}시간 ${m}분` : `${h}시간`;
+        }
+
+        function fmtTemp(v) {
+            const n = Number(v);
+            if (!Number.isFinite(n)) return '';
+            return Number.isInteger(n) ? String(n) : n.toFixed(1);
+        }
+
+        function formatLocalDateTimeInput(startUtcDate, utcOffsetMinutes) {
+            const offset = utcOffsetMinutes ?? (-new Date().getTimezoneOffset());
+            const local = new Date(startUtcDate.getTime() + offset * 60000);
+            const yyyy = local.getUTCFullYear();
+            const mm = pad(local.getUTCMonth() + 1);
+            const dd = pad(local.getUTCDate());
+            const hh = pad(local.getUTCHours());
+            const min = pad(local.getUTCMinutes());
+            return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+        }
+
+        /** 최대 수심 지점을 반드시 보존하면서 프로필 샘플 다운샘플링 */
+        function downsample(samples, max = MAX_SAMPLES) {
+            if (samples.length <= max) return samples;
+            const step = samples.length / max;
+            const out = [];
+            for (let i = 0; i < max; i++) {
+                out.push(samples[Math.floor(i * step)]);
+            }
+            const deepest = samples.reduce((a, b) => (b.depth > a.depth ? b : a));
+            if (!out.includes(deepest)) {
+                out.push(deepest);
+                out.sort((a, b) => a.t - b.t);
+            }
+            return out;
+        }
+
+        // 1. ZIP 또는 FIT 바이트에서 FIT Uint8Array 배열 추출
+        async function extractFitEntriesFromFile(file) {
+            const buf = await file.arrayBuffer();
+            const bytes = new Uint8Array(buf);
+            const isZip = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+
+            if (!isZip) {
+                if (!file.name.toLowerCase().endsWith('.fit')) {
+                    throw new Error(`${file.name}: .fit 또는 .zip 파일만 지원합니다.`);
+                }
+                return [{ fileName: file.name, bytes }];
+            }
+
+            if (typeof JSZip === 'undefined') {
+                throw new Error('JSZip 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');
+            }
+            const zip = await JSZip.loadAsync(bytes);
+            const fitEntries = [];
+            for (const entry of Object.values(zip.files)) {
+                if (!entry.dir && /\.fit$/i.test(entry.name)) {
+                    const fitBytes = await entry.async('uint8array');
+                    const baseName = entry.name.split('/').pop() || entry.name;
+                    fitEntries.push({ fileName: `${file.name} (${baseName})`, bytes: fitBytes });
+                }
+            }
+            if (fitEntries.length === 0) {
+                throw new Error(`${file.name}: ZIP 파일 안에 .fit 파일이 없습니다.`);
+            }
+            return fitEntries;
+        }
+
+        // 2. Garmin SDK로 FIT 디코딩
+        function decodeFitBytes(bytes) {
+            const stream = Stream.fromByteArray(bytes);
+            const decoder = new Decoder(stream);
+            if (!decoder.isFIT()) {
+                throw new Error('올바른 FIT 파일 포맷이 아닙니다.');
+            }
+            const { messages } = decoder.read();
+            return messages;
+        }
+
+        // 3. FIT 메시지 -> 구조화된 DiveLog 추출 (garmin-dive-sync 검증 로직 반영)
+        function extractDiveData(messages, sourceName) {
+            const activities = findMsgArray(messages, 'activity');
+            const sports = findMsgArray(messages, 'sport');
+            const sessions = findMsgArray(messages, 'session');
+            const summaries = findMsgArray(messages, 'divesummary');
+            const settings = findMsgArray(messages, 'divesetting');
+            const gases = findMsgArray(messages, 'divegas');
+            const tankSummaries = findMsgArray(messages, 'tanksummary');
+            const records = findMsgArray(messages, 'record');
+
+            const session = sessions[0];
+            const sportMsg = sports[0];
+            const sportVal = getProp(session, 'sport') ?? getProp(sportMsg, 'sport');
+            const subSportVal = getProp(session, 'sub_sport') ?? getProp(sportMsg, 'sub_sport');
+
+            // dive_summary: reference_mesg === 'session' 우선 선택
+            const summary =
+                summaries.find(s => String(getProp(s, 'reference_mesg') ?? '').toLowerCase() === 'session') ??
+                summaries[summaries.length - 1];
+
+            // 비-다이빙 FIT 파일 검증
+            const sportStr = String(sportVal ?? '').toLowerCase();
+            const isDive = sportStr.includes('diving') || sportVal === 53 || Boolean(summary);
+            if (!isDive) {
+                throw new Error(`다이빙 활동이 아닌 FIT 파일입니다. (감지된 종목: ${sportVal ?? '알 수 없음'})`);
+            }
+
+            // 다이빙 종류 판별
+            let diveKind = 'scuba';
+            let detectedDiveType = 0; // 0: Scuba, 1: Nitrox, 2: Trimix, 3: Freediving
+            const subStr = String(subSportVal ?? '').toLowerCase();
+            if (subStr.includes('apnea') || subStr.includes('freediving')) {
+                diveKind = 'apnea';
+                detectedDiveType = 3;
+            } else if (subStr.includes('gauge')) {
+                diveKind = 'gauge';
+            } else if (subStr.includes('ccr') || subStr.includes('rebreather')) {
+                diveKind = 'ccr';
+            }
+
+            // 사용 기체 파싱 (dive_gas)
+            const gasLabels = [];
+            let isNitrox = false;
+            let isTrimix = false;
+            gases.forEach(g => {
+                const status = String(getProp(g, 'status') ?? 'enabled').toLowerCase();
+                if (status === 'disabled') return;
+                const o2 = finiteNum(getProp(g, 'oxygen_content'));
+                const he = finiteNum(getProp(g, 'helium_content')) ?? 0;
+                if (o2 !== undefined) {
+                    if (he > 0) {
+                        isTrimix = true;
+                        gasLabels.push(`Tx ${o2}/${he}`);
+                    } else if (o2 > 21) {
+                        isNitrox = true;
+                        gasLabels.push(`EAN${o2}`);
+                    } else if (o2 === 21) {
+                        gasLabels.push('Air 21%');
+                    } else {
+                        gasLabels.push(`O2 ${o2}%`);
+                    }
+                }
+            });
+            if (isTrimix) detectedDiveType = 2;
+            else if (isNitrox && detectedDiveType !== 3) detectedDiveType = 1;
+
+            // 수체 유형 & 감압 설정 파싱 (dive_settings)
+            let waterType = 1; // 1: Salt, 2: Fresh
+            let decoInfo = null;
+            if (settings.length > 0) {
+                const st = settings[0];
+                const wt = getProp(st, 'water_type');
+                const wd = finiteNum(getProp(st, 'water_density'));
+                if (wt !== undefined && wt !== null) {
+                    const wtStr = String(wt).toLowerCase();
+                    if (wtStr.includes('fresh')) waterType = 2;
+                    else if (wtStr.includes('salt')) waterType = 1;
+                } else if (wd !== undefined) {
+                    waterType = wd <= 1000 ? 2 : 1;
+                }
+                const model = getProp(st, 'model');
+                const gfLow = finiteNum(getProp(st, 'gf_low'));
+                const gfHigh = finiteNum(getProp(st, 'gf_high'));
+                if (model || (gfLow !== undefined && gfHigh !== undefined)) {
+                    const mLabel = model ? String(model).toUpperCase().replace('ZHL16C', 'ZHL-16C') : 'GF';
+                    decoInfo = (gfLow !== undefined && gfHigh !== undefined)
+                        ? `${mLabel} (${gfLow}/${gfHigh})`
+                        : mLabel;
+                }
+            }
+
+            // 입수 시각 (UTC) 및 현지 타임존 오프셋 계산
+            const startUtc =
+                toDateSafe(getProp(session, 'start_time')) ??
+                toDateSafe(getProp(records[0], 'timestamp')) ??
+                new Date();
+
+            let utcOffsetMinutes = undefined;
+            if (activities.length > 0) {
+                const act = activities[0];
+                const actTs = toDateSafe(getProp(act, 'timestamp'));
+                const localRaw = getProp(act, 'local_timestamp');
+                const localTs = toDateSafe(localRaw);
+                if (actTs && localTs) {
+                    const diffMin = (localTs.getTime() - actTs.getTime()) / 60000;
+                    if (Math.abs(diffMin) <= 14 * 60) {
+                        utcOffsetMinutes = Math.round(diffMin / 15) * 15;
+                    }
+                }
+            }
+
+            // record 시계열 샘플 추출 (t, depth, temp)
+            const rawSamples = [];
+            const temps = [];
+            records.forEach(r => {
+                const ts = toDateSafe(getProp(r, 'timestamp'));
+                const depth = finiteNum(getProp(r, 'depth'));
+                const temp = finiteNum(getProp(r, 'temperature'));
+                if (temp !== undefined) temps.push(temp);
+                if (ts && depth !== undefined) {
+                    rawSamples.push({
+                        t: Math.max(0, Math.round((ts.getTime() - startUtc.getTime()) / 1000)),
+                        depth: Math.round(depth * 100) / 100,
+                        temp
+                    });
+                }
+            });
+
+            // 총 다이빙 시간 (Garmin Connect 일치: session.total_elapsed_time 우선!)
+            const durationSec = Math.round(
+                finiteNum(getProp(session, 'total_elapsed_time')) ??
+                finiteNum(getProp(session, 'total_timer_time')) ??
+                (rawSamples.length ? rawSamples[rawSamples.length - 1].t : 0) ??
+                finiteNum(getProp(summary, 'bottom_time')) ??
+                0
+            );
+            const bottomTimeSec = finiteNum(getProp(summary, 'bottom_time'));
+
+            // 최대 수심 & 평균 수심
+            const maxDepthRaw =
+                finiteNum(getProp(summary, 'max_depth')) ??
+                finiteNum(getProp(session, 'max_depth')) ??
+                (rawSamples.length ? Math.max(...rawSamples.map(s => s.depth)) : 0);
+            const maxDepthM = Math.round(maxDepthRaw * 10) / 10;
+            const avgDepthRaw = finiteNum(getProp(summary, 'avg_depth'));
+            const avgDepthM = avgDepthRaw !== undefined ? Math.round(avgDepthRaw * 10) / 10 : undefined;
+
+            // 수온 (record 우선 -> session 보완)
+            const sessionMinTemp = finiteNum(getProp(session, 'min_temperature'));
+            const sessionMaxTemp = finiteNum(getProp(session, 'max_temperature'));
+            const minTempC = temps.length ? Math.min(...temps) : sessionMinTemp;
+            const maxTempC = temps.length ? Math.max(...temps) : sessionMaxTemp;
+
+            // 다이브 번호, 수면 휴식, CNS, SAC, 탱크 압력
+            const diveNumber = finiteNum(getProp(summary, 'dive_number'));
+            const surfaceIntervalSec = finiteNum(getProp(summary, 'surface_interval'));
+            const startCns = finiteNum(getProp(summary, 'start_cns'));
+            const endCns = finiteNum(getProp(summary, 'end_cns'));
+            const avgPressureSac = finiteNum(getProp(summary, 'avg_pressure_sac'));
+
+            let tankStartBar = undefined;
+            let tankEndBar = undefined;
+            if (tankSummaries.length > 0) {
+                tankStartBar = finiteNum(getProp(tankSummaries[0], 'start_pressure'));
+                tankEndBar = finiteNum(getProp(tankSummaries[0], 'end_pressure'));
+            }
+
+            // 사이트명 & GPS 좌표 추출
+            let siteName = '';
+            let lat = undefined;
+            let lon = undefined;
+
+            const rawSiteName =
+                getProp(session, 'location_name') ??
+                getProp(session, 'site_name') ??
+                getProp(session, 'name');
+            if (typeof rawSiteName === 'string' && rawSiteName.trim()) {
+                siteName = rawSiteName.trim();
+            }
+
+            const rawLat = getProp(session, 'start_position_lat') ?? getProp(session, 'start_lat');
+            const rawLon = getProp(session, 'start_position_long') ?? getProp(session, 'start_long');
+            const toDeg = (v) => {
+                if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+                const d = Math.abs(v) > 180 ? v * SEMICIRCLE_TO_DEG : v;
+                return Math.abs(d) <= 180 ? d : undefined;
+            };
+            lat = toDeg(rawLat);
+            lon = toDeg(rawLon);
+
+            if (!siteName) {
+                const diveSites = findMsgArray(messages, 'divesite', 'location');
+                if (diveSites.length > 0) {
+                    const ds = diveSites[0];
+                    const n = getProp(ds, 'name') ?? getProp(ds, 'site_name') ?? getProp(ds, 'location_name');
+                    if (typeof n === 'string' && n.trim()) siteName = n.trim();
+                    if (lat === undefined) lat = toDeg(getProp(ds, 'lat') ?? getProp(ds, 'latitude'));
+                    if (lon === undefined) lon = toDeg(getProp(ds, 'lon') ?? getProp(ds, 'long') ?? getProp(ds, 'longitude'));
+                }
+            }
+
+            const siteDisplay = siteName || (lat !== undefined && lon !== undefined ? `${lat.toFixed(5)}, ${lon.toFixed(5)}` : '');
+
+            const datetimeLocal = formatLocalDateTimeInput(startUtc, utcOffsetMinutes);
+
+            return {
+                id: `fit-${startUtc.getTime()}-${Math.random().toString(36).slice(2, 6)}`,
+                fileName: sourceName,
+                kind: diveKind,
+                startUtc: startUtc.toISOString(),
+                utcOffsetMinutes,
+                datetime_local: datetimeLocal,
+                durationSec,
+                divetime: Math.max(1, Math.round(durationSec / 60)),
+                bottomTimeSec,
+                depth_m: maxDepthM,
+                avgDepthM,
+                temp_min_c: minTempC !== undefined ? Math.round(minTempC * 10) / 10 : '',
+                temp_max_c: maxTempC !== undefined ? Math.round(maxTempC * 10) / 10 : '',
+                dive_type: detectedDiveType,
+                water_type: waterType,
+                entry: 2,
+                weather: 1,
+                site: siteDisplay,
+                user_firstname: '',
+                user_lastname: '',
+                lat,
+                lon,
+                diveNumber,
+                surfaceIntervalSec,
+                gases: gasLabels,
+                decoInfo,
+                startCns,
+                endCns,
+                avgPressureSac,
+                tankStartBar,
+                tankEndBar,
+                samples: downsample(rawSamples)
+            };
+        }
+
+        // 4. SSI QR 문자열 조립 (MySSI 실앱 검증 포맷 준수!)
+        function buildSsiString(data, includeExtra = false) {
+            const diveTypeVal = includeExtra ? (data.dive_type ?? 0) : 0;
+            const parts = [
+                'dive',
+                'noid',
+                `dive_type:${diveTypeVal}`
+            ];
+
+            // 다이빙 시간 (분)
+            parts.push(`divetime:${Math.round(Number(data.divetime) || 0)}`);
+
+            // 입수 일시 (YYYYMMDDHHmm, 현지 시각)
+            let dtStr = data.datetime || '';
+            if (dtStr) {
+                const digits = dtStr.replace(/[-T:\s]/g, '').slice(0, 12);
+                if (digits.length === 12) {
+                    dtStr = digits;
+                }
+                parts.push(`datetime:${dtStr}`);
+            }
+
+            // 최대 수심 (소수점 1자리)
+            const depthVal = Number(data.depth_m);
+            parts.push(`depth_m:${Number.isFinite(depthVal) ? depthVal.toFixed(1) : '0.0'}`);
+
+            // 다이버 이름 (MySSI 표준 QR 규격 필드)
+            const cleanText = (s) => String(s || '').replace(/[;\r\n]/g, ' ').replace(/:/g, '-').trim();
+            parts.push(`user_firstname:${cleanText(data.user_firstname)}`);
+            parts.push(`user_lastname:${cleanText(data.user_lastname)}`);
+
+            // 수온 (MySSI 실앱 검증 키: watertemp_c / watertemp_max_c)
+            if (data.temp_min_c !== undefined && data.temp_min_c !== null && data.temp_min_c !== '') {
+                parts.push(`watertemp_c:${fmtTemp(data.temp_min_c)}`);
+            }
+            if (data.temp_max_c !== undefined && data.temp_max_c !== null && data.temp_max_c !== '') {
+                parts.push(`watertemp_max_c:${fmtTemp(data.temp_max_c)}`);
+            }
+
+            // 선택적 확장 필드 (사이트 / 날씨 / 진입 / 수체)
+            if (includeExtra) {
+                const cleanSite = cleanText(data.site);
+                if (cleanSite) parts.push(`site:${cleanSite}`);
+                if (data.weather) parts.push(`var_weather_id:${data.weather}`);
+                if (data.entry) parts.push(`var_entry_id:${data.entry}`);
+                if (data.water_type) parts.push(`var_water_type_id:${data.water_type}`);
+            }
+
+            return parts.join(';');
+        }
+
+        // 5. UDDF 3.2 XML 생성 (Subsurface, MacDive, Diving Log 등 표준 포맷)
+        function buildUddf(dives) {
+            const esc = (s) => String(s ?? '')
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const kelvin = (c) => (Number(c) + 273.15).toFixed(2);
+            const sorted = [...dives].sort((a, b) => a.startUtc.localeCompare(b.startUtc));
+
+            const localIso = (dive) => {
+                if (dive.datetime_local && dive.datetime_local.length >= 16) {
+                    return `${dive.datetime_local.slice(0, 16)}:00`;
+                }
+                const offset = dive.utcOffsetMinutes ?? 0;
+                const d = new Date(new Date(dive.startUtc).getTime() + offset * 60000);
+                return d.toISOString().slice(0, 19);
+            };
+
+            const repetitionGroups = sorted.map((dive, i) => {
+                const durSec = dive.durationSec || (Number(dive.divetime) * 60) || 0;
+                const depthM = Number(dive.depth_m) || 0;
+                const samples = (dive.samples && dive.samples.length)
+                    ? dive.samples
+                    : [
+                        { t: 0, depth: 0 },
+                        { t: Math.round(durSec / 2), depth: depthM },
+                        { t: durSec, depth: 0 }
+                    ];
+
+                const waypoints = samples.map(s =>
+                    `          <waypoint><divetime>${s.t}</divetime><depth>${Number(s.depth).toFixed(2)}</depth>` +
+                    (s.temp !== undefined && s.temp !== null ? `<temperature>${kelvin(s.temp)}</temperature>` : '') +
+                    `</waypoint>`
+                ).join('\n');
+
+                const hasMinTemp = dive.temp_min_c !== '' && dive.temp_min_c !== null && dive.temp_min_c !== undefined;
+                const lowest = hasMinTemp
+                    ? `\n          <lowesttemperature>${kelvin(dive.temp_min_c)}</lowesttemperature>`
+                    : '';
+                const avgDepthTag = dive.avgDepthM !== undefined
+                    ? `\n          <averagedepth>${dive.avgDepthM.toFixed(2)}</averagedepth>`
+                    : '';
+                const siteRef = (dive.lat !== undefined && dive.lon !== undefined)
+                    ? `\n          <link ref="site_${esc(dive.id)}"/>`
+                    : '';
+
+                return `    <repetitiongroup id="rg_${esc(dive.id)}">
+      <dive id="dive_${esc(dive.id)}">
+        <informationbeforedive>
+          <divenumber>${dive.diveNumber ?? (i + 1)}</divenumber>
+          <datetime>${localIso(dive)}</datetime>${siteRef}
+        </informationbeforedive>
+        <samples>
+${waypoints}
+        </samples>
+        <informationafterdive>
+          <greatestdepth>${depthM.toFixed(2)}</greatestdepth>${avgDepthTag}
+          <diveduration>${durSec}</diveduration>${lowest}
+        </informationafterdive>
+      </dive>
+    </repetitiongroup>`;
+            }).join('\n');
+
+            const sites = sorted
+                .filter(d => d.lat !== undefined && d.lon !== undefined)
+                .map(d =>
+                    `    <site id="site_${esc(d.id)}"><name>${esc(d.site || 'Dive site')}</name>` +
+                    `<geography><latitude>${d.lat.toFixed(6)}</latitude><longitude>${d.lon.toFixed(6)}</longitude></geography></site>`
+                ).join('\n');
+
+            return `<?xml version="1.0" encoding="UTF-8"?>
+<uddf xmlns="http://www.streit.cc/uddf/3.2/" version="3.2.0">
+  <generator>
+    <name>Garmin to Mares/SSI Dive Log Converter v3.0</name>
+    <type>converter</type>
+    <datetime>${new Date().toISOString().slice(0, 19)}</datetime>
+  </generator>
+  <divesite>
+${sites}
+  </divesite>
+  <profiledata>
+${repetitionGroups}
+  </profiledata>
+</uddf>
+`;
+        }
+
+        // 6. Canvas 수심/수온 프로필 차트 렌더링
+        function renderProfileChart(dive) {
+            const samples = dive?.samples || [];
+            if (samples.length < 2) {
+                profilePanel.style.display = 'none';
+                return;
+            }
+            profilePanel.style.display = 'block';
+
+            const dpr = window.devicePixelRatio || 1;
+            const rect = profileCanvas.getBoundingClientRect();
+            const w = Math.max(300, rect.width);
+            const h = 170;
+            profileCanvas.width = w * dpr;
+            profileCanvas.height = h * dpr;
+
+            const ctx = profileCanvas.getContext('2d');
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, w, h);
+
+            const padL = 38, padR = 36, padT = 14, padB = 24;
+            const plotW = w - padL - padR;
+            const plotH = h - padT - padB;
+
+            const maxT = Math.max(1, samples[samples.length - 1].t);
+            const maxD = Math.max(5, Math.ceil(Math.max(...samples.map(s => s.depth)) / 5) * 5);
+
+            const temps = samples.map(s => s.temp).filter(v => v !== undefined && v !== null);
+            const hasTemp = temps.length >= 2;
+            const minTemp = hasTemp ? Math.floor(Math.min(...temps)) - 1 : 0;
+            const maxTemp = hasTemp ? Math.ceil(Math.max(...temps)) + 1 : 30;
+            const tempSpan = Math.max(2, maxTemp - minTemp);
+
+            const xOf = (t) => padL + (t / maxT) * plotW;
+            const yDepth = (d) => padT + (d / maxD) * plotH;
+            const yTemp = (tp) => padT + plotH - ((tp - minTemp) / tempSpan) * plotH;
+
+            // 수평 그리드 및 수심 축 라벨
+            ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+            ctx.lineWidth = 1;
+            ctx.fillStyle = '#8fa3bf';
+            ctx.font = '11px Outfit, sans-serif';
+            const steps = 4;
+            for (let i = 0; i <= steps; i++) {
+                const dVal = (maxD / steps) * i;
+                const y = yDepth(dVal);
+                ctx.beginPath();
+                ctx.moveTo(padL, y);
+                ctx.lineTo(w - padR, y);
+                ctx.stroke();
+                ctx.textAlign = 'right';
+                ctx.fillText(`${Math.round(dVal)}m`, padL - 6, y + 4);
+            }
+
+            // 시간 축 라벨
+            ctx.textAlign = 'center';
+            for (let i = 0; i <= 4; i++) {
+                const tVal = (maxT / 4) * i;
+                ctx.fillText(`${Math.round(tVal / 60)}m`, xOf(tVal), h - 6);
+            }
+
+            // 수심 영역 채우기
+            const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+            grad.addColorStop(0, 'rgba(72, 202, 228, 0.35)');
+            grad.addColorStop(1, 'rgba(0, 119, 182, 0.05)');
+            ctx.beginPath();
+            ctx.moveTo(xOf(samples[0].t), padT);
+            samples.forEach(s => ctx.lineTo(xOf(s.t), yDepth(s.depth)));
+            ctx.lineTo(xOf(samples[samples.length - 1].t), padT);
+            ctx.closePath();
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            // 수심 선
+            ctx.beginPath();
+            samples.forEach((s, idx) => {
+                const x = xOf(s.t), y = yDepth(s.depth);
+                if (idx === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.strokeStyle = '#48cae4';
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+
+            // 수온 선 (우측 Y축)
+            if (hasTemp) {
+                ctx.beginPath();
+                let started = false;
+                samples.forEach(s => {
+                    if (s.temp === undefined || s.temp === null) return;
+                    const x = xOf(s.t), y = yTemp(s.temp);
+                    if (!started) { ctx.moveTo(x, y); started = true; }
+                    else ctx.lineTo(x, y);
+                });
+                ctx.setLineDash([4, 3]);
+                ctx.strokeStyle = '#ffd166';
+                ctx.lineWidth = 1.6;
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                ctx.fillStyle = '#ffd166';
+                ctx.textAlign = 'left';
+                ctx.fillText(`${Math.round(maxTemp - 1)}°`, w - padR + 5, padT + 8);
+                ctx.fillText(`${Math.round(minTemp + 1)}°`, w - padR + 5, padT + plotH);
+            }
+
+            // 호버 툴팁용 메타 저장
+            profileCanvas._chartMeta = { samples, padL, plotW, maxT, w, h };
+        }
+
+        profileCanvas.addEventListener('mousemove', (e) => {
+            const meta = profileCanvas._chartMeta;
+            if (!meta || !meta.samples.length) return;
+            const rect = profileCanvas.getBoundingClientRect();
+            const mx = e.clientX - rect.left;
+            if (mx < meta.padL || mx > meta.padL + meta.plotW) {
+                chartTooltip.style.display = 'none';
+                return;
+            }
+            const targetT = ((mx - meta.padL) / meta.plotW) * meta.maxT;
+            let best = meta.samples[0];
+            let bestDiff = Infinity;
+            for (const s of meta.samples) {
+                const diff = Math.abs(s.t - targetT);
+                if (diff < bestDiff) { bestDiff = diff; best = s; }
+            }
+            const mm = Math.floor(best.t / 60);
+            const ss = pad(best.t % 60);
+            const tempStr = best.temp !== undefined && best.temp !== null ? ` · ${best.temp}°C` : '';
+            chartTooltip.textContent = `${mm}:${ss} · ${best.depth.toFixed(1)}m${tempStr}`;
+            chartTooltip.style.display = 'block';
+            const left = Math.min(rect.width - 140, Math.max(8, mx + 10));
+            chartTooltip.style.left = `${left}px`;
+            chartTooltip.style.top = `8px`;
+        });
+
+        profileCanvas.addEventListener('mouseleave', () => {
+            chartTooltip.style.display = 'none';
+        });
+
+        window.addEventListener('resize', () => {
+            if (activeIndex >= 0 && loadedDives[activeIndex]) {
+                renderProfileChart(loadedDives[activeIndex]);
+            }
+        });
+
+        // UI 동기화 함수들
+        function syncFormToActiveDive() {
+            if (activeIndex < 0 || !loadedDives[activeIndex]) return;
+            const d = loadedDives[activeIndex];
+            d.datetime_local = document.getElementById('datetime').value;
+            d.divetime = Number(document.getElementById('divetime').value) || d.divetime;
+            d.depth_m = Number(document.getElementById('depth_m').value) || d.depth_m;
+            d.site = document.getElementById('site').value;
+            d.temp_min_c = document.getElementById('temp_min_c').value;
+            d.temp_max_c = document.getElementById('temp_max_c').value;
+            d.user_firstname = document.getElementById('user_firstname').value;
+            d.user_lastname = document.getElementById('user_lastname').value;
+            d.dive_type = Number(document.getElementById('dive_type').value);
+            d.water_type = Number(document.getElementById('water_type').value);
+            d.entry = Number(document.getElementById('entry').value);
+            d.weather = Number(document.getElementById('weather').value);
+        }
+
+        function renderDiveListBar() {
+            if (loadedDives.length === 0) {
+                diveListBar.style.display = 'none';
+                return;
+            }
+            diveListBar.style.display = 'block';
+            diveListTitle.textContent = `📋 업로드된 다이빙 (${loadedDives.length}건)`;
+            divePills.innerHTML = '';
+
+            loadedDives.forEach((d, idx) => {
+                const pill = document.createElement('div');
+                pill.className = 'dive-pill' + (idx === activeIndex ? ' active' : '');
+                const numTag = d.diveNumber !== undefined ? `#${d.diveNumber} · ` : '';
+                const dateLabel = d.datetime_local ? d.datetime_local.replace('T', ' ') : d.fileName;
+                pill.innerHTML = `<span>${numTag}${dateLabel} (${Number(d.depth_m).toFixed(1)}m / ${d.divetime}분)</span>`;
+
+                const rm = document.createElement('span');
+                rm.className = 'pill-remove';
+                rm.title = '목록에서 제거';
+                rm.textContent = '×';
+                rm.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    removeDiveAt(idx);
+                });
+                pill.appendChild(rm);
+
+                pill.addEventListener('click', () => {
+                    syncFormToActiveDive();
+                    selectDive(idx);
+                });
+                divePills.appendChild(pill);
+            });
+        }
+
+        function renderMetaSummary(d) {
+            const items = [];
+            if (d.diveNumber !== undefined) items.push({ label: '다이브 번호', value: `#${d.diveNumber}` });
+            if (d.avgDepthM !== undefined) items.push({ label: '평균 수심', value: `${d.avgDepthM.toFixed(1)} m` });
+            if (d.bottomTimeSec !== undefined) items.push({ label: '바텀 타임', value: `${Math.round(d.bottomTimeSec / 60)}분` });
+            if (d.surfaceIntervalSec !== undefined) items.push({ label: '수면 휴식', value: fmtDurationKR(d.surfaceIntervalSec) });
+            if (d.gases && d.gases.length) items.push({ label: '사용 기체', value: d.gases.join(' / ') });
+            if (d.decoInfo) items.push({ label: '감압 모델', value: d.decoInfo });
+            if (d.tankStartBar !== undefined && d.tankEndBar !== undefined) {
+                const sac = d.avgPressureSac !== undefined ? ` (SAC ${d.avgPressureSac})` : '';
+                items.push({ label: '탱크 압력', value: `${Math.round(d.tankStartBar)}→${Math.round(d.tankEndBar)} bar${sac}` });
+            }
+            if (d.endCns !== undefined) {
+                items.push({ label: 'CNS%', value: `${d.startCns ?? 0}% → ${d.endCns}%` });
+            }
+            if (d.lat !== undefined && d.lon !== undefined) {
+                const mapUrl = `https://www.google.com/maps?q=${d.lat.toFixed(6)},${d.lon.toFixed(6)}`;
+                items.push({
+                    label: 'GPS 입수 위치',
+                    html: `<a href="${mapUrl}" target="_blank" rel="noopener noreferrer">${d.lat.toFixed(4)}, ${d.lon.toFixed(4)} ↗</a>`
+                });
+            }
+
+            if (items.length === 0) {
+                metaSummary.style.display = 'none';
+                return;
+            }
+            metaSummary.innerHTML = items.map(it =>
+                `<div class="meta-box"><div class="meta-label">${it.label}</div><div class="meta-value">${it.html ?? it.value}</div></div>`
+            ).join('');
+            metaSummary.style.display = 'grid';
+        }
+
+        function enableForm() {
+            formFields.forEach(id => { document.getElementById(id).disabled = false; });
+            includeExtraCheckbox.disabled = false;
+            btnSubmit.disabled = false;
+        }
+
+        function disableForm() {
+            formFields.forEach(id => { document.getElementById(id).disabled = true; });
+            includeExtraCheckbox.disabled = true;
+            btnSubmit.disabled = true;
+        }
+
+        function selectDive(idx) {
+            if (idx < 0 || idx >= loadedDives.length) return;
+            activeIndex = idx;
+            const d = loadedDives[idx];
+
+            enableForm();
+            document.getElementById('datetime').value = d.datetime_local || '';
+            document.getElementById('divetime').value = d.divetime ?? '';
+            document.getElementById('depth_m').value = d.depth_m ?? '';
+            document.getElementById('site').value = d.site || '';
+            document.getElementById('temp_min_c').value = d.temp_min_c ?? '';
+            document.getElementById('temp_max_c').value = d.temp_max_c ?? '';
+            document.getElementById('user_firstname').value = d.user_firstname || '';
+            document.getElementById('user_lastname').value = d.user_lastname || '';
+            document.getElementById('dive_type').value = String(d.dive_type ?? 0);
+            document.getElementById('water_type').value = String(d.water_type ?? 1);
+            document.getElementById('entry').value = String(d.entry ?? 2);
+            document.getElementById('weather').value = String(d.weather ?? 1);
+
+            // 현지 타임존 배지
+            if (d.utcOffsetMinutes !== undefined) {
+                tzBadge.textContent = `현지 ${fmtOffset(d.utcOffsetMinutes)}`;
+                tzBadge.title = 'FIT 파일의 local_timestamp에서 추출한 다이빙 현지 시간대입니다.';
+                tzBadge.style.display = 'inline-block';
+            } else {
+                tzBadge.textContent = `기기 ${fmtOffset(-new Date().getTimezoneOffset())}`;
+                tzBadge.title = 'FIT에 현지 오프셋이 없어 현재 브라우저 시간대를 사용했습니다.';
+                tzBadge.style.display = 'inline-block';
+            }
+
+            fileName.textContent = d.fileName;
+            fileStatus.textContent = '파싱 완료';
+            fileInfo.className = 'file-info';
+            fileInfo.style.display = 'flex';
+
+            renderDiveListBar();
+            renderMetaSummary(d);
+            renderProfileChart(d);
+            generateQrFromForm();
+        }
+
+        function removeDiveAt(idx) {
+            loadedDives.splice(idx, 1);
+            if (loadedDives.length === 0) {
+                resetAll();
+                return;
+            }
+            const nextIdx = Math.min(idx, loadedDives.length - 1);
+            selectDive(nextIdx);
+        }
+
+        function resetAll() {
+            loadedDives.length = 0;
+            activeIndex = -1;
+            lastQrDataUrl = '';
+            lastSsiString = '';
+            form.reset();
+            disableForm();
+            diveListBar.style.display = 'none';
+            metaSummary.style.display = 'none';
+            profilePanel.style.display = 'none';
+            fileInfo.style.display = 'none';
+            tzBadge.style.display = 'none';
+            document.getElementById('qr-result').style.display = 'none';
+            document.getElementById('qr-placeholder').style.display = 'block';
+        }
+
+        function generateQrFromForm() {
+            syncFormToActiveDive();
+            const payload = {};
+            formFields.forEach(id => { payload[id] = document.getElementById(id).value; });
+
+            const includeExtra = includeExtraCheckbox.checked;
+            const ssiString = buildSsiString(payload, includeExtra);
+            lastSsiString = ssiString;
+
+            document.getElementById('qr-placeholder').style.display = 'none';
+            document.getElementById('spinner').style.display = 'block';
+
+            QRCode.toDataURL(ssiString, {
+                errorCorrectionLevel: 'M',
+                width: 280,
+                margin: 3
+            }, (err, url) => {
+                document.getElementById('spinner').style.display = 'none';
+                if (err) {
+                    alert('QR 코드 생성 중 오류가 발생했습니다: ' + err.message);
+                    document.getElementById('qr-placeholder').style.display = 'block';
+                    return;
+                }
+                lastQrDataUrl = url;
+                document.getElementById('qr-image').src = url;
+                document.getElementById('raw-string-display').textContent = ssiString;
+                document.getElementById('qr-result').style.display = 'flex';
+            });
+        }
+
+        // 파일 업로드 핸들러 (다중 .fit / .zip 지원)
+        async function handleFiles(fileList) {
+            const files = Array.from(fileList || []);
+            if (files.length === 0) return;
+
+            fileName.textContent = files.length === 1 ? files[0].name : `${files[0].name} 외 ${files.length - 1}개`;
+            fileStatus.textContent = '파싱 중...';
+            fileInfo.className = 'file-info';
+            fileInfo.style.display = 'flex';
+            document.getElementById('qr-placeholder').style.display = 'none';
+            document.getElementById('qr-result').style.display = 'none';
+            document.getElementById('spinner').style.display = 'block';
+
+            const errors = [];
+            let firstAddedIndex = -1;
+
+            for (const file of files) {
+                try {
+                    const fitEntries = await extractFitEntriesFromFile(file);
+                    for (const entry of fitEntries) {
+                        const messages = decodeFitBytes(entry.bytes);
+                        const dive = extractDiveData(messages, entry.fileName);
+                        if (firstAddedIndex === -1) firstAddedIndex = loadedDives.length;
+                        loadedDives.push(dive);
+                    }
+                } catch (err) {
+                    errors.push(err.message || String(err));
+                }
+            }
+
+            document.getElementById('spinner').style.display = 'none';
+
+            if (firstAddedIndex !== -1) {
+                selectDive(firstAddedIndex);
+                if (errors.length > 0) {
+                    alert(`일부 파일을 건너뛰었습니다:\n- ${errors.join('\n- ')}`);
+                } else {
+                    showToast(`다이빙 로그 로드 완료!`);
+                }
+            } else {
+                fileStatus.textContent = '오류 발생';
+                fileInfo.className = 'file-info error';
+                if (loadedDives.length === 0) {
+                    document.getElementById('qr-placeholder').style.display = 'block';
+                    disableForm();
+                } else {
+                    selectDive(activeIndex);
+                }
+                alert('파일 파싱 실패:\n- ' + errors.join('\n- '));
+            }
+            fileUpload.value = '';
+        }
+
+        // 드래그 앤 드롭 이벤트
+        ['dragenter', 'dragover'].forEach(ev => {
+            dropzone.addEventListener(ev, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropzone.classList.add('dragover');
+            }, false);
+        });
+
+        ['dragleave', 'drop'].forEach(ev => {
+            dropzone.addEventListener(ev, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropzone.classList.remove('dragover');
+            }, false);
+        });
+
+        dropzone.addEventListener('drop', (e) => {
+            handleFiles(e.dataTransfer.files);
+        });
+
+        fileUpload.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+        });
+
+        // 폼 제출 & 체크박스 토글 시 즉시 QR 갱신
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            generateQrFromForm();
+            renderDiveListBar();
+            showToast('QR 코드가 업데이트되었습니다.');
+        });
+
+        includeExtraCheckbox.addEventListener('change', () => {
+            if (activeIndex >= 0) generateQrFromForm();
+        });
+
+        // 버튼 이벤트들
+        function triggerDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        document.getElementById('btn-download-qr').addEventListener('click', () => {
+            if (!lastQrDataUrl || activeIndex < 0) return;
+            const d = loadedDives[activeIndex];
+            const stamp = (d.datetime_local || 'dive').replace(/[-T:]/g, '');
+            const a = document.createElement('a');
+            a.href = lastQrDataUrl;
+            a.download = `ssi-qr-${stamp}.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            showToast('QR 이미지를 저장했습니다.');
+        });
+
+        document.getElementById('btn-copy-summary').addEventListener('click', async () => {
+            if (activeIndex < 0) return;
+            syncFormToActiveDive();
+            const d = loadedDives[activeIndex];
+            const lines = [
+                `날짜/시간: ${(d.datetime_local || '').replace('T', ' ')}`,
+                `다이빙 시간: ${d.divetime} min`,
+                `최대 수심: ${Number(d.depth_m).toFixed(1)} m`,
+                d.avgDepthM !== undefined ? `평균 수심: ${d.avgDepthM.toFixed(1)} m` : '',
+                d.temp_min_c !== '' ? `수온: ${d.temp_min_c}${d.temp_max_c !== '' ? `~${d.temp_max_c}` : ''} °C` : '',
+                d.site ? `사이트: ${d.site}` : '',
+                d.gases && d.gases.length ? `기체: ${d.gases.join(', ')}` : '',
+                (d.tankStartBar !== undefined && d.tankEndBar !== undefined)
+                    ? `탱크 압력: ${Math.round(d.tankStartBar)} -> ${Math.round(d.tankEndBar)} bar` : ''
+            ].filter(Boolean).join('\n');
+
+            try {
+                await navigator.clipboard.writeText(lines);
+                showToast('수기 입력용 요약이 복사되었습니다.');
+            } catch {
+                prompt('아래 내용을 복사하세요:', lines);
+            }
+        });
+
+        document.getElementById('btn-copy-raw').addEventListener('click', async () => {
+            if (!lastSsiString) return;
+            try {
+                await navigator.clipboard.writeText(lastSsiString);
+                showToast('QR 원본 문자열이 복사되었습니다.');
+            } catch {
+                prompt('QR 원본 문자열:', lastSsiString);
+            }
+        });
+
+        document.getElementById('btn-download-uddf').addEventListener('click', () => {
+            if (activeIndex < 0) return;
+            syncFormToActiveDive();
+            const d = loadedDives[activeIndex];
+            const xml = buildUddf([d]);
+            const stamp = (d.datetime_local || 'dive').replace(/[-T:]/g, '');
+            triggerDownload(new Blob([xml], { type: 'application/xml;charset=utf-8' }), `dive-${stamp}.uddf`);
+            showToast('UDDF 3.2 파일을 다운로드했습니다.');
+        });
+
+        document.getElementById('btn-export-all-uddf').addEventListener('click', () => {
+            if (loadedDives.length === 0) return;
+            syncFormToActiveDive();
+            const xml = buildUddf(loadedDives);
+            const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+            triggerDownload(new Blob([xml], { type: 'application/xml;charset=utf-8' }), `garmin-dives-${today}.uddf`);
+            showToast(`전체 ${loadedDives.length}건 UDDF 파일을 다운로드했습니다.`);
+        });
+
+        document.getElementById('btn-clear-all').addEventListener('click', () => {
+            if (confirm('업로드된 다이빙 목록을 모두 초기화할까요?')) {
+                resetAll();
+            }
+        });
+    </script>
+</body>
+</html>
